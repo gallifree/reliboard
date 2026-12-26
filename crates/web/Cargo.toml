@@ -1,0 +1,14 @@
+[package]
+name = "keyboard-web"
+description = "The keyboard in a web page, to try it without installing anything."
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+keyboard-ui.workspace = true
+egui_glow.workspace = true
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "WebGl2RenderingContext"] }

@@ -1,0 +1,14 @@
+[package]
+name = "keyboard-android"
+description = "JNI bridge between the Android input method service and the keyboard."
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "reliboard"
+crate-type = ["cdylib"]
+
+[dependencies]
+keyboard-ui.workspace = true
+egui.workspace = true
+jni = "0.22.5"

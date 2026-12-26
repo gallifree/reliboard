@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reliboard à l’essai</title>
+<meta name="claude:search" content="Un clavier de téléphone français à essayer dans le navigateur, écrit en Rust avec egui. On tape ou on glisse le doigt d'une lettre à l'autre, et les mots s'écrivent au-dessus. Touches AZERTY plates, suggestions, accents par appui long, thèmes clair et sombre.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e5e8ee,#17191d);--paper:light-dark(#fff,#22252b);--ink:light-dark(#181b21,#f0f2f6);--faint:light-dark(#5e6572,#9ea5b0);--accent:light-dark(#1a5fd2,#8ab4f8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;align-items:center;height:100dvh}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+main{flex:1;width:100%;max-width:620px;padding:14px 14px 10px;display:flex;flex-direction:column;gap:10px;min-height:0}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:20px;line-height:1.2;font-weight:600;margin:0}
+button{font:500 15px Inter,system-ui,sans-serif;color:var(--ink);background:var(--paper);border:0;border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#page{flex:1;min-height:64px;overflow-y:auto;background:var(--paper);border-radius:14px;padding:14px 16px;font-size:21px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+#page:has(#text:empty):has(#composed:empty) #hint{display:inline}
+#hint{display:none;color:var(--faint)}
+#composed{text-decoration:underline;text-decoration-color:var(--accent);text-decoration-thickness:2px;text-underline-offset:4px}
+#caret{display:inline-block;width:2px;height:1.15em;margin:0 -1px;vertical-align:text-bottom;background:var(--accent);animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+#tips{margin:0;color:var(--faint);font-size:14px;line-height:1.45}
+#tips b{color:var(--ink);font-weight:500}
+@media (max-height:560px){#tips{display:none}}
+#board{width:100%;max-width:620px;flex:none}
+canvas{display:block;width:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#status{margin:0;padding:40px 16px;text-align:center;color:var(--faint)}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Reliboard</h1><button id="clear" type="button">Effacer</button></header>
+  <div id="page" role="textbox" aria-readonly="true" aria-label="Texte écrit"><span id="text"></span><span id="composed"></span><span id="caret"></span><span id="hint">Glisse le doigt de lettre en lettre pour écrire « bonjour ».</span><span id="after"></span></div>
+  <p id="tips"><b>Appui long</b> sur une lettre : accents et chiffres. <b>Glisser sur l’espace</b> : déplacer le curseur. <b>Appui long sur la virgule</b> : réglages.</p>
+</main>
+<div id="board"><canvas id="keys" hidden aria-label="Clavier"></canvas><p id="status" role="status">Chargement du clavier…</p></div>
+
+<script type="module">
+import init, { WebKeyboard } from './pkg/keyboard_web.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('keys'), board = $('board'), status = $('status');
+const now = () => performance.now() / 1000;
+
+// The document: what is before the cursor, what is being composed, and after.
+let before = [], composed = '', after = [];
+
+function show() {
+  $('text').textContent = before.join('');
+  $('composed').textContent = composed;
+  $('after').textContent = after.join('');
+  $('caret').scrollIntoView({ block: 'nearest' });
+}
+
+function apply(edits) {
+  if (!edits) return;
+  for (const edit of edits.split('\u001f')) {
+    const argument = edit.slice(1);
+    switch (edit[0]) {
+      case 'p': composed = argument; break;
+      case 'c': composed = ''; before.push(...argument); break;
+      case 'b': before.pop(); break;
+      case 'd': before.splice(-Number(argument)); break;
+      case 'e': before.push('\n'); break;
+      case 'm':
+        for (let n = Number(argument); n < 0 && before.length; n++) after.unshift(before.pop());
+        for (let n = Number(argument); n > 0 && after.length; n--) before.push(after.shift());
+    }
+  }
+  show();
+  sync();
+}
+
+function sync() {
+  if (keyboard.sync(before.join('') + composed)) {
+    before.push(...composed);
+    composed = '';
+    show();
+  }
+}
+
+let keyboard, scale = 1, wanted = false, timer = 0;
+
+function resize() {
+  scale = devicePixelRatio || 1;
+  const chosen = document.documentElement.dataset.theme;
+  const dark = chosen ? chosen === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  keyboard.configure(scale, dark);
+  const width = Math.round(board.clientWidth * scale), height = keyboard.height();
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  canvas.style.height = height / scale + 'px';
+  draw();
+}
+
+function draw() {
+  wanted = false;
+  clearTimeout(timer);
+  const delay = keyboard.frame(canvas.width, canvas.height, now());
+  flush();
+  if (delay === 0) request();
+  else if (delay > 0) timer = setTimeout(request, delay * 1000 + 1);
+}
+
+function request() {
+  if (!wanted) { wanted = true; requestAnimationFrame(draw); }
+}
+
+function flush() {
+  apply(keyboard.edits());
+  if (keyboard.haptic()) navigator.vibrate?.(8);
+  const settings = keyboard.settings();
+  if (settings) {
+    try { localStorage.setItem('reliboard-settings', settings); } catch {}
+    resize();
+  }
+}
+
+function touch(event, phase) {
+  event.preventDefault();
+  const box = canvas.getBoundingClientRect();
+  const all = phase === 1 && event.getCoalescedEvents ? event.getCoalescedEvents() : [];
+  for (const e of all.length ? all : [event]) {
+    keyboard.touch(event.pointerId, phase, (e.clientX - box.left) * scale, (e.clientY - box.top) * scale, now());
+  }
+  flush();
+  request();
+}
+
+canvas.addEventListener('pointerdown', event => { canvas.setPointerCapture(event.pointerId); touch(event, 0); });
+canvas.addEventListener('pointermove', event => { if (event.buttons || event.pointerType === 'touch') touch(event, 1); });
+canvas.addEventListener('pointerup', event => touch(event, 2));
+canvas.addEventListener('pointercancel', event => touch(event, 3));
+canvas.addEventListener('contextmenu', event => event.preventDefault());
+$('clear').addEventListener('click', () => { before = []; composed = ''; after = []; show(); sync(); request(); });
+
+try {
+  const response = await fetch('./pkg/keyboard_web_bg.wasm');
+  if (!response.ok) throw new Error(`le fichier du clavier est introuvable (${response.status})`);
+  await init({ module_or_path: await response.arrayBuffer() });
+  let saved = '';
+  try { saved = localStorage.getItem('reliboard-settings') ?? ''; } catch {}
+  canvas.hidden = false;
+  keyboard = new WebKeyboard(canvas, saved);
+  status.hidden = true;
+  resize();
+  new ResizeObserver(resize).observe(board);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', resize);
+  new MutationObserver(resize).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+} catch (error) {
+  canvas.hidden = true;
+  status.hidden = false;
+  status.textContent = `Le clavier n’a pas pu démarrer : ${error.message ?? error}`;
+}
+</script>
+</body>
+</html>

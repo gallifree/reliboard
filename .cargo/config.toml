@@ -1,0 +1,3 @@
+# Android devices may use memory pages of 16 KB.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

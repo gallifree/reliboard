@@ -1,0 +1,16 @@
+[package]
+name = "keyboard-ui"
+description = "Draws the keyboard with egui and turns touches into key presses."
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+keyboard-core.workspace = true
+egui.workspace = true
+egui_glow.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+khronos-egl = { version = "6.0.0", features = ["dynamic"] }
+
+[dev-dependencies]
+png = "0.18"

@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/ui", "crates/android", "crates/web"]
+
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+keyboard-core = { path = "crates/core" }
+keyboard-ui = { path = "crates/ui" }
+egui = { version = "0.38.1", default-features = false }
+egui_glow = { version = "0.38.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+# The decoder is too slow to test comfortably without optimizations.
+[profile.dev.package.keyboard-core]
+opt-level = 2

@@ -1,0 +1,5 @@
+[package]
+name = "keyboard-core"
+description = "Layouts, dictionary, tap correction and glide decoding. No Android, no graphics."
+version.workspace = true
+edition.workspace = true

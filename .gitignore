@@ -1,0 +1,13 @@
+/target
+/screenshots
+/android/.gradle
+/android/build
+/android/app/build
+/android/app/src/main/jniLibs
+/android/local.properties
+/android/.kotlin
+/crates/web/www/pkg
+# Kept in the releases.
+/dictionaries/*.txt
+!/dictionaries/en.txt
+!/dictionaries/LICENSE-Apache-2.0.txt

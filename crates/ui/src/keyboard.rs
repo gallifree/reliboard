@@ -42,7 +42,7 @@ const REPEAT_DELAY: f64 = 0.4;
 const REPEAT_INTERVAL: f64 = 0.05;
 /// How far a finger goes before its tap becomes a glide, in key widths.
 const GLIDE_START: f32 = 0.6;
-const CURSOR_START: f32 = 0.7;
+const SPACE_START: f32 = 0.7;
 const CURSOR_STEP: f32 = 0.3;
 /// How long a finished glide stays visible.
 pub(crate) const TRAIL_FADE: f64 = 0.18;
@@ -68,6 +68,11 @@ pub(crate) enum Gesture {
     Cursor {
         key: usize,
         anchor: f32,
+    },
+    /// Swiping the space bar, to write in another language.
+    Language {
+        key: usize,
+        next: Language,
     },
     Suggestion {
         slot: usize,
@@ -195,6 +200,17 @@ impl Keyboard {
 
     pub(crate) fn status(&self, language: Language) -> Status {
         self.statuses[language as usize]
+    }
+
+    /// The installed language after the current one, or before it. It is the
+    /// current one when there is no other.
+    pub(crate) fn neighbour(&self, forward: bool) -> Language {
+        let count = Language::ALL.len();
+        let step = if forward { 1 } else { count - 1 };
+        (1..=count)
+            .map(|i| Language::ALL[(self.settings.language as usize + i * step) % count])
+            .find(|&language| self.status(language) == Status::Installed)
+            .unwrap_or(self.settings.language)
     }
 
     pub(crate) fn request_download(&mut self, language: Language) {
@@ -337,6 +353,9 @@ impl Keyboard {
         let unit = self.layout.unit;
         let page = self.layout.page;
         let private = self.editor.is_private();
+        // As if the names were on a band that follows the finger.
+        let next = self.neighbour(position.x < self.touches[index].start.x);
+        let current = self.settings.language;
         let touch = &mut self.touches[index];
         touch.position = position;
         let point = on_keys(position);
@@ -349,8 +368,13 @@ impl Keyboard {
                 let action = self.layout.keys[key].action;
                 let on_letter = matches!(action, Action::Char(c) if c.is_ascii_lowercase());
                 if action == Action::Space {
-                    if moved.x.abs() > CURSOR_START * unit {
-                        touch.gesture = Gesture::Cursor { key, anchor: position.x };
+                    if moved.x.abs() > SPACE_START * unit {
+                        // A quick swipe changes language, a held one moves the cursor.
+                        touch.gesture = if next != current && now - touch.since < LONG_PRESS {
+                            Gesture::Language { key, next }
+                        } else {
+                            Gesture::Cursor { key, anchor: position.x }
+                        };
                         self.haptic = true;
                     }
                 } else if page == Page::Letters && on_letter && !private {
@@ -371,6 +395,11 @@ impl Keyboard {
             Gesture::Popup { key, .. } => {
                 let selected = self.popup_selection(key, moved.x);
                 self.touches[index].gesture = Gesture::Popup { key, selected };
+            }
+            // Coming back gives up, and going to the other side is the other way.
+            Gesture::Language { key, .. } => {
+                let next = if moved.x.abs() > SPACE_START * unit { next } else { current };
+                touch.gesture = Gesture::Language { key, next };
             }
             Gesture::Cursor { key, anchor } => {
                 let steps = ((position.x - anchor) / (CURSOR_STEP * unit)).trunc();
@@ -394,6 +423,9 @@ impl Keyboard {
             Gesture::Popup { key, selected } => {
                 let action = self.layout.keys[key].alternatives[selected];
                 self.act(action, None);
+            }
+            Gesture::Language { next, .. } => {
+                self.change_settings(Settings { language: next, ..self.settings.clone() });
             }
             Gesture::Suggestion { slot } if self.slot_at(touch.position) == Some(slot) => {
                 let shown = self.shown_suggestions();
@@ -706,6 +738,36 @@ mod tests {
         bench.touch(0, Phase::Move, space - vec2(1.45 * unit, 0.0));
         bench.touch(0, Phase::Up, space - vec2(1.45 * unit, 0.0));
         assert_eq!(bench.written(), "[-2]");
+    }
+
+    #[test]
+    fn swiping_the_space_bar_goes_through_the_installed_languages() {
+        let mut bench = Bench::new();
+        bench.keyboard.set_installed(Language::English, true);
+        bench.keyboard.set_installed(Language::Polish, true);
+        let space = bench.center(Action::Space);
+        let unit = bench.keyboard.layout.unit;
+        let swipe = |bench: &mut Bench, hold: f64, stops: &[f32]| {
+            bench.touch(0, Phase::Down, space);
+            bench.wait(hold);
+            for x in stops {
+                bench.touch(0, Phase::Move, space + vec2(x * unit, 0.0));
+            }
+            bench.touch(0, Phase::Up, space + vec2(stops[stops.len() - 1] * unit, 0.0));
+            bench.keyboard.settings().language
+        };
+        assert_eq!(swipe(&mut bench, 0.0, &[-1.0, -2.0]), Language::English);
+        assert_eq!(swipe(&mut bench, 0.0, &[-2.0]), Language::Polish);
+        assert_eq!(swipe(&mut bench, 0.0, &[-2.0]), Language::French);
+        assert_eq!(swipe(&mut bench, 0.0, &[2.0]), Language::Polish);
+        assert_eq!(swipe(&mut bench, 0.0, &[-2.0, 0.1]), Language::Polish);
+        assert_eq!(bench.written(), "");
+        // Holding first moves the cursor.
+        assert_eq!(swipe(&mut bench, 0.4, &[-0.8, -1.45]), Language::Polish);
+        assert_eq!(bench.written(), "[-2]");
+        // Holding without moving is still a space.
+        assert_eq!(swipe(&mut bench, 0.4, &[0.0]), Language::Polish);
+        assert_eq!(bench.written(), " ");
     }
 
     #[test]

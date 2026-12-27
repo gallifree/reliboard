@@ -82,6 +82,7 @@ impl Keyboard {
             Gesture::Tap { key }
             | Gesture::Repeat { key, .. }
             | Gesture::Popup { key, .. }
+            | Gesture::Language { key, .. }
             | Gesture::Cursor { key, .. } => key == index,
             _ => false,
         });
@@ -100,12 +101,21 @@ impl Keyboard {
                 text(painter, center, &self.label(c), size, color, area.width());
             }
             Action::Space => {
-                let language = self.settings().language.name();
-                let name = match self.settings().layout {
+                let swiped = self.touches.iter().find_map(|touch| match touch.gesture {
+                    Gesture::Language { next, .. } => Some(next),
+                    _ => None,
+                });
+                let current = self.settings().language;
+                let language = swiped.unwrap_or(current).name();
+                let mut name = match self.settings().layout {
                     keyboard_core::LayoutKind::Azerty => language.to_owned(),
                     keyboard_core::LayoutKind::Qwerty => format!("{language} · QWERTY"),
                 };
-                text(painter, center, &name, 12.5, palette.faint, area.width());
+                if self.neighbour(true) != current {
+                    name = format!("‹  {name}  ›");
+                }
+                let color = if swiped.is_some() { palette.text } else { palette.faint };
+                text(painter, center, &name, 12.5, color, area.width());
             }
             Action::Show(page) => {
                 let name = match page {

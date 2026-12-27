@@ -70,6 +70,9 @@ release. [`SOURCES.md`](dictionaries/SOURCES.md) gives the origin and license of
 To add one, put it in that release and add its language to
 `crates/core/src/language.rs`.
 
+Swiping the space bar goes from one installed language to the next. Holding it
+before sliding moves the cursor, as sliding alone does with a single language.
+
 ## How gliding works
 
 Each word has an ideal path, the line that joins its keys. For a given trace, the
